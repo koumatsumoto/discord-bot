@@ -1,6 +1,6 @@
 # discord-bot
 
-Discord Bot が参加するサーバーとチャンネルを調べ、投稿の取得と送信を行う TypeScript CLI です。Node.js 24 または 26 が必要です。依存パッケージのインストールは不要です。
+Discord Bot が参加するサーバーとチャンネルを調べ、投稿の取得と送信を行う TypeScript CLI です。Node.js 24 または 26 が必要です。CLI の実行にビルドや依存パッケージのインストールは不要です。
 
 ## セットアップ
 
@@ -12,6 +12,8 @@ npm link
 ```
 
 `npm link` 後はどのディレクトリからでも実行できます。`.env` はリポジトリ内のファイルを読み込みます。`fnm` などで Node.js のバージョンを切り替える場合は、使うバージョンごとに `npm link` を実行します。
+
+`discord.ts` が入口だったバージョンから更新した場合は、使う Node.js バージョンごとに `npm link` を再実行し、リンク先を `main.ts` に更新してください。
 
 ## チャンネルを探して読み書きする
 
@@ -38,3 +40,15 @@ discord send --channel 123456789012345678 --image './写真.png' '写真を共�
 対象のテキストチャンネルで Bot に「チャンネルを見る」「メッセージ履歴を読む」「メッセージを送信」を許可します。画像を添付する場合は「ファイルを添付」（Attach Files）も許可します。通常の投稿の本文を読むには、Developer Portal の Bot 設定で **Message Content Intent** を有効にします。スレッドへの投稿には「スレッドでメッセージを送信」が必要です。
 
 スレッドの参加者一覧を取得するには、Bot にスレッドへのアクセス権を与え、Developer Portal で **Server Members Intent** を有効にします。
+
+## 開発
+
+リポジトリ直下で実行します。テストは Discord の応答を模擬するため、トークンや `.env` は不要です。
+
+```bash
+npm ci
+npm run typecheck
+npm test
+```
+
+CI は Node.js 24 と 26 の両方で型チェックとテストを行い、`npm link` 後の `discord --help` も別のディレクトリから確認します。
