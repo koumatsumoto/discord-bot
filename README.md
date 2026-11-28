@@ -1,6 +1,6 @@
 # discord-bot
 
-Discord Bot が参加するサーバーとチャンネルを調べ、投稿の取得と送信を行う TypeScript CLI です。Node.js 24 または 26 が必要です。依存パッケージのインストールは不要です。
+Discord Bot が参加するサーバーとチャンネルを調べ、投稿の取得と送信を行う TypeScript CLI です。Node.js 24 または 26 が必要です。CLI の実行にビルドや依存パッケージのインストールは不要です。
 
 ## セットアップ
 
@@ -12,6 +12,8 @@ npm link
 ```
 
 `npm link` 後はどのディレクトリからでも実行できます。`.env` はリポジトリ内のファイルを読み込みます。`fnm` などで Node.js のバージョンを切り替える場合は、使うバージョンごとに `npm link` を実行します。
+
+`discord.ts` が入口だったバージョンから更新した場合は、使う Node.js バージョンごとに `npm link` を再実行し、リンク先を `main.ts` に更新してください。
 
 ## チャンネルを探して読み書きする
 
@@ -27,10 +29,11 @@ discord participants --channel 123456789012345678
 discord read --channel 123456789012345678 --limit 3
 discord send --channel 123456789012345678 'テキストのみ'
 discord send --channel 123456789012345678 --image './写真.png' '写真を共有します'
+discord send --channel 123456789012345678 --image './before.png' --image './after.png' '変更前後の比較'
 discord send --channel 123456789012345678 --video './動画.mp4' '動画を共有します'
 ```
 
-`--video` はローカルの MP4、MOV、QT、WebM に対応します。本文は省略でき、`--image` と組み合わせると画像と動画を1件の投稿に添付できます。
+`--image` を繰り返すと、指定した順に画像を添付できます。対応形式は PNG、JPEG、GIF、WebP です。`--video` ではローカルの MP4、MOV、QT、WebM を1本添付できます。画像と動画は1件のメッセージに合計10ファイルまで添付でき、本文は省略できます。
 
 結果は JSON で表示します。`discord --help` で全体の使い方、`discord send --help` のようにコマンドを指定すると、その引数、出力、必要な権限、実行例を確認できます。
 
@@ -41,3 +44,15 @@ discord send --channel 123456789012345678 --video './動画.mp4' '動画を共�
 対象のテキストチャンネルで Bot に「チャンネルを見る」「メッセージ履歴を読む」「メッセージを送信」を許可します。画像や動画を添付する場合は「ファイルを添付」（Attach Files）も許可します。通常の投稿の本文を読むには、Developer Portal の Bot 設定で **Message Content Intent** を有効にします。スレッドへの投稿には「スレッドでメッセージを送信」が必要です。
 
 スレッドの参加者一覧を取得するには、Bot にスレッドへのアクセス権を与え、Developer Portal で **Server Members Intent** を有効にします。
+
+## 開発
+
+リポジトリ直下で実行します。テストは Discord の応答を模擬するため、トークンや `.env` は不要です。
+
+```bash
+npm ci
+npm run typecheck
+npm test
+```
+
+CI は Node.js 24 と 26 の両方で型チェックとテストを行います。

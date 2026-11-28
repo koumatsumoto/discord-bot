@@ -3,12 +3,18 @@
   "private": true,
   "type": "module",
   "bin": {
-    "discord": "./discord.ts"
+    "discord": "./main.ts"
   },
   "engines": {
     "node": "24.x || 26.x"
   },
   "scripts": {
-    "discord": "node discord.ts"
+    "discord": "node main.ts",
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "^6.0.3"
   }
 }
