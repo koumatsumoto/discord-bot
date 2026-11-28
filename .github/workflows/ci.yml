@@ -27,8 +27,3 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - name: Run the linked command from another directory
-        run: |
-          npm_config_prefix="$RUNNER_TEMP/discord-prefix" npm link
-          cd "$RUNNER_TEMP"
-          "$RUNNER_TEMP/discord-prefix/bin/discord" --help

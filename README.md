@@ -51,4 +51,4 @@ npm run typecheck
 npm test
 ```
 
-CI は Node.js 24 と 26 の両方で型チェックとテストを行い、`npm link` 後の `discord --help` も別のディレクトリから確認します。
+CI は Node.js 24 と 26 の両方で型チェックとテストを行います。
