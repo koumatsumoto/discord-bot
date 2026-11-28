@@ -15,6 +15,13 @@ const imageTypes = new Map([
   [".webp", "image/webp"],
 ]);
 
+const videoTypes = new Map([
+  [".mp4", "video/mp4"],
+  [".mov", "video/quicktime"],
+  [".qt", "video/quicktime"],
+  [".webm", "video/webm"],
+]);
+
 const commands = new Map([
   ["guilds", {
     syntax: "guilds [--after <guild-id>]",
@@ -105,29 +112,32 @@ EXAMPLE
   discord read --channel 123456789012345678 --limit 3`,
   }],
   ["send", {
-    syntax: "send --channel <channel-id> [--image <path>] [--] [<message>]",
-    summary: "Post text, one image, or both to a channel or thread.",
+    syntax: "send --channel <channel-id> [--image <path>] [--video <path>] [--] [<message>]",
+    summary: "Post text, an image, or a video to a channel or thread.",
     help: `OPTIONS AND ARGUMENTS
   --channel <channel-id>  Required. Use the channel or thread id from a list.
   --image <path>          Attach one local PNG, JPEG, GIF, or WebP file.
-                          Relative paths resolve from the current directory.
+  --video <path>          Attach one local MP4, MOV, QT, or WebM file.
   <message>               Pass text as one shell argument. Use -- before text
                           that begins with a hyphen.
-  Supply text, an image, or both.
+  Supply at least one of text, an image, and a video. You can combine all three.
+  Relative paths resolve from the current directory.
 
 OUTPUT AND SIDE EFFECTS
   Creates one Discord message. Returns the created message as a JSON object
-  with id and attachments. Mention notifications are disabled. After a timeout,
-  check the channel before retrying. Requests are sent once per invocation.
+  with id and attachments. Mention notifications are disabled. The request
+  timeout is 15 seconds, or 120 seconds with a video. After a timeout, check
+  the channel before retrying. Requests are sent once per invocation.
 
 DISCORD PERMISSIONS
   The bot needs View Channel and Send Messages. For a thread, use Send Messages
-  in Threads as the send permission. An image also requires Attach Files.
+  in Threads as the send permission. Attachments also require Attach Files.
 
 EXAMPLES
   discord send --channel 123456789012345678 'Status update'
   discord send --channel 123456789012345678 --image './chart.png' 'Weekly report'
-  discord send --channel 123456789012345678 --image './photo.jpg'
+  discord send --channel 123456789012345678 --video './demo.mp4'
+  discord send --channel 123456789012345678 --image './chart.png' --video './demo.mp4' 'Weekly report'
   discord send --channel 123456789012345678 -- '- Update'`,
   }],
 ]);
@@ -180,8 +190,8 @@ type ThreadMember = {
   member?: { user?: DiscordUser; nick?: string | null };
 };
 
-async function discordJson<T = unknown>(url: URL, request: RequestInit): Promise<T> {
-  const response = await fetch(url, { ...request, signal: AbortSignal.timeout(15_000) });
+async function discordJson<T = unknown>(url: URL, request: RequestInit, timeoutMs = 15_000): Promise<T> {
+  const response = await fetch(url, { ...request, signal: AbortSignal.timeout(timeoutMs) });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
     throw new Error(`Discord API HTTP ${response.status}: ${error?.message ?? response.statusText}`);
@@ -253,6 +263,7 @@ async function main() {
       after: { type: "string" },
       channel: { type: "string" },
       image: { type: "string", multiple: true },
+      video: { type: "string", multiple: true },
       limit: { type: "string" },
     },
     allowPositionals: true,
@@ -288,15 +299,18 @@ async function main() {
   const participants = command === "participants";
   const snowflake = /^[1-9][0-9]{0,19}$/;
   const limit = values.limit ?? (participants ? "100" : "10");
-  const images = values.image ?? [];
-  const [imagePath] = images;
+  const media = [
+    { option: "--image", paths: values.image ?? [], types: imageTypes },
+    { option: "--video", paths: values.video ?? [], types: videoTypes },
+  ];
+  const hasAttachments = media.some(({ paths }) => paths.length > 0);
   const content = message?.trim() ? message : undefined;
   const guildId = values.guild?.trim() ?? "";
   const after = values.after?.trim();
   const channelId = values.channel?.trim() ?? "";
 
   if (listGuilds || listInGuild) {
-    if (message !== undefined || values.channel !== undefined || values.limit !== undefined || images.length > 0) {
+    if (message !== undefined || values.channel !== undefined || values.limit !== undefined || hasAttachments) {
       throw new Error(`Unexpected argument. ${usageHint}`);
     }
     if (listGuilds && (values.guild !== undefined || (after !== undefined && !snowflake.test(after)))) {
@@ -311,18 +325,20 @@ async function main() {
     throw new Error(`Pass a numeric channel or thread ID with --channel. ${usageHint}`);
   } else if (command === "read" || participants) {
     const maxLimit = participants ? 500 : 100;
-    if (message !== undefined || images.length > 0 || !/^[1-9][0-9]{0,2}$/.test(limit) || Number(limit) > maxLimit) {
+    if (message !== undefined || hasAttachments || !/^[1-9][0-9]{0,2}$/.test(limit) || Number(limit) > maxLimit) {
       throw new Error(usageHint);
     }
   } else if (command === "send") {
-    if (extraArgs.length > 0 || values.limit !== undefined || images.length > 1) {
+    if (extraArgs.length > 0 || values.limit !== undefined || media.some(({ paths }) => paths.length > 1)) {
       throw new Error(usageHint);
     }
-    if (imagePath !== undefined && !imagePath.trim()) {
-      throw new Error("--image requires a local file path.");
+    for (const { option, paths: [path] } of media) {
+      if (path !== undefined && !path.trim()) {
+        throw new Error(`${option} requires a local file path.`);
+      }
     }
-    if (!content && !imagePath) {
-      throw new Error("send requires text, an image, or both.");
+    if (!content && !hasAttachments) {
+      throw new Error("send requires text, an image, or a video.");
     }
   }
 
@@ -363,20 +379,28 @@ async function main() {
   } else if (command === "send") {
     request.method = "POST";
     const payload = { content, allowed_mentions: { parse: [] } };
-    if (imagePath) {
-      const type = imageTypes.get(extname(imagePath).toLowerCase());
-      if (!type) {
-        throw new Error("--image supports PNG, JPEG, GIF, and WebP files.");
-      }
-      const file = await stat(imagePath);
-      if (!file.isFile() || file.size === 0) {
-        throw new Error("--image requires a non-empty regular file.");
-      }
-
-      const filename = basename(imagePath);
+    if (hasAttachments) {
       const form = new FormData();
-      form.set("payload_json", JSON.stringify({ ...payload, attachments: [{ id: 0, filename }] }));
-      form.set("files[0]", await openAsBlob(imagePath, { type }), filename);
+      const attachments: { id: number; filename: string }[] = [];
+      for (const { option, paths: [path], types } of media) {
+        if (path === undefined) {
+          continue;
+        }
+        const type = types.get(extname(path).toLowerCase());
+        if (!type) {
+          throw new Error(`${option} supports ${[...types.keys()].join(", ")} files.`);
+        }
+        const file = await stat(path);
+        if (!file.isFile() || file.size === 0) {
+          throw new Error(`${option} requires a non-empty regular file.`);
+        }
+
+        const id = attachments.length;
+        const filename = basename(path);
+        form.set(`files[${id}]`, await openAsBlob(path, { type }), filename);
+        attachments.push({ id, filename });
+      }
+      form.set("payload_json", JSON.stringify({ ...payload, attachments }));
       request.body = form;
     } else {
       headers.set("Content-Type", "application/json");
@@ -384,7 +408,8 @@ async function main() {
     }
   }
 
-  console.log(JSON.stringify(await discordJson(url, request), null, 2));
+  const timeoutMs = values.video?.length ? 120_000 : undefined;
+  console.log(JSON.stringify(await discordJson(url, request, timeoutMs), null, 2));
 }
 
 main().catch((error: unknown) => {
