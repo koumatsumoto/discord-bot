@@ -13,14 +13,19 @@ const imageTypes = new Map([
   [".webp", "image/webp"],
 ]);
 
-const usage = `Read and post messages as a Discord bot.
+const usage = `Discover Discord servers and channels, and read or post messages as a bot.
 
 USAGE
+  discord guilds [--after <guild-id>]
+  discord channels --guild <guild-id>
+  discord threads --guild <guild-id>
   discord read [--channel <id>] [--limit <1-100>]
   discord send [--channel <id>] [--image <path>] [--] [<message>]
   discord --help
 
 INPUTS
+  --guild <id>    Server ID from guilds. Required by channels and threads.
+  --after <id>    For guilds. Only list servers with IDs greater than this ID.
   --channel <id>  Channel or thread ID as a decimal string. Overrides DISCORD_CHANNEL_ID.
   --limit <n>     For read. Fetch 1-100 recent messages (default: 10).
   --image <path>  For send. Attach one local PNG, JPEG, GIF, or WebP file.
@@ -29,21 +34,30 @@ INPUTS
                   starts with a hyphen. Send requires text, an image, or both.
 
 CONFIGURATION
-  DISCORD_BOT_TOKEN is required. DISCORD_CHANNEL_ID is required unless --channel
-  is supplied. Environment variables override values in the .env beside the CLI.
+  DISCORD_BOT_TOKEN is required. For read and send, set DISCORD_CHANNEL_ID or pass
+  --channel. Environment variables override values in the .env beside the CLI.
 
 RESULTS AND SIDE EFFECTS
-  read  Prints a JSON array of messages, newest first, with id, author, content,
-        and attachments. Requires View Channel and Read Message History.
-        Message Content Intent is needed to read ordinary messages that do not
-        mention the bot.
-  send  Creates one Discord message and prints its JSON object, including id
-        and attachments. Requires Send Messages (Send Messages in Threads for
-        threads) and Attach Files for images. Mention notifications are disabled.
+  guilds    Prints a JSON array of up to 200 joined servers with id and name.
+  channels  Prints a JSON array of channels the bot can view, with id, name,
+            type, and parent_id where present. Type 0 is a text channel. Use
+            threads for active threads. Posting requires a send permission.
+  threads   Prints a JSON object with threads (each with id, name, and parent_id)
+            and members for active threads in the server.
+  read      Prints a JSON array of messages, newest first, with id, author, content,
+            and attachments. Requires View Channel and Read Message History.
+            Message Content Intent is needed to read ordinary messages that do not
+            mention the bot.
+  send      Creates one Discord message and prints its JSON object, including id
+            and attachments. Requires Send Messages (Send Messages in Threads for
+            threads) and Attach Files for images. Mention notifications are disabled.
   Success: exit 0, JSON on stdout. Error: exit 1, diagnostic on stderr.
   Send requests are not retried. After a timeout, check for the message before retrying.
 
 EXAMPLES
+  discord guilds
+  discord channels --guild 234567890123456789
+  discord threads --guild 234567890123456789
   discord read --channel 123456789012345678 --limit 3
   discord send 'Status update'
   discord send --channel 123456789012345678 --image './chart.png' 'Weekly report'
@@ -53,6 +67,8 @@ async function main() {
   const { values, positionals } = parseArgs({
     options: {
       help: { type: "boolean", short: "h" },
+      guild: { type: "string" },
+      after: { type: "string" },
       channel: { type: "string" },
       image: { type: "string", multiple: true },
       limit: { type: "string" },
@@ -66,11 +82,29 @@ async function main() {
   }
 
   const [command, message, ...extraArgs] = positionals;
+  const listGuilds = command === "guilds";
+  const listInGuild = command === "channels" || command === "threads";
+  const snowflake = /^[1-9][0-9]{0,19}$/;
   const limit = values.limit ?? "10";
   const images = values.image ?? [];
   const [imagePath] = images;
   const content = message?.trim() ? message : undefined;
-  if (command === "read") {
+  const guildId = values.guild?.trim() ?? "";
+  const after = values.after?.trim();
+
+  if (listGuilds || listInGuild) {
+    if (message !== undefined || values.channel !== undefined || values.limit !== undefined || images.length > 0) {
+      throw new Error(`Unexpected argument for ${command}. See --help.`);
+    }
+    if (listGuilds && (values.guild !== undefined || (after !== undefined && !snowflake.test(after)))) {
+      throw new Error("Use guilds [--after <guild-id>].");
+    }
+    if (listInGuild && (!snowflake.test(guildId) || after !== undefined)) {
+      throw new Error(`Use ${command} --guild <guild-id> with a numeric server ID.`);
+    }
+  } else if (values.guild !== undefined || after !== undefined) {
+    throw new Error("--guild is for channels and threads. --after is for guilds.");
+  } else if (command === "read") {
     if (message !== undefined || images.length > 0 || !/^(?:[1-9][0-9]?|100)$/.test(limit)) {
       throw new Error("Use read [--channel <id>] [--limit <1-100>].");
     }
@@ -85,7 +119,7 @@ async function main() {
       throw new Error("send requires text, an image, or both.");
     }
   } else {
-    throw new Error("Specify either 'read' or 'send'. See --help.");
+    throw new Error("Specify guilds, channels, threads, read, or send. See --help.");
   }
 
   try {
@@ -100,17 +134,28 @@ async function main() {
   if (!token) {
     throw new Error("Set DISCORD_BOT_TOKEN in .env.");
   }
-  const channelId = (values.channel ?? process.env.DISCORD_CHANNEL_ID)?.trim() ?? "";
-  if (!/^[1-9][0-9]{0,19}$/.test(channelId)) {
-    throw new Error("Pass a numeric channel ID with --channel or set DISCORD_CHANNEL_ID in .env.");
+  const url = new URL("https://discord.com/api/v10/");
+  if (listGuilds) {
+    url.pathname += "users/@me/guilds";
+    if (after !== undefined) {
+      url.searchParams.set("after", after);
+    }
+  } else if (listInGuild) {
+    const resource = command === "channels" ? "channels" : "threads/active";
+    url.pathname += `guilds/${guildId}/${resource}`;
+  } else {
+    const channelId = (values.channel ?? process.env.DISCORD_CHANNEL_ID)?.trim() ?? "";
+    if (!snowflake.test(channelId)) {
+      throw new Error("Pass a numeric channel ID with --channel or set DISCORD_CHANNEL_ID in .env.");
+    }
+    url.pathname += `channels/${channelId}/messages`;
   }
 
-  const url = new URL(`https://discord.com/api/v10/channels/${channelId}/messages`);
   const headers = new Headers({ Authorization: `Bot ${token}` });
   const request: RequestInit = { headers };
   if (command === "read") {
     url.searchParams.set("limit", limit);
-  } else {
+  } else if (command === "send") {
     request.method = "POST";
     const payload = { content, allowed_mentions: { parse: [] } };
     if (imagePath) {
