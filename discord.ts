@@ -1,8 +1,10 @@
+#!/usr/bin/env node
+import { loadEnvFile } from "node:process";
 import { parseArgs } from "node:util";
 
 const usage = `Usage:
-  npm run --silent discord -- read [--limit <1-100>]
-  npm run --silent discord -- send <message>
+  discord read [--limit <1-100>]
+  discord send <message>
 
 Set DISCORD_BOT_TOKEN and DISCORD_CHANNEL_ID in .env.
 The read command defaults to the latest 10 messages.`;
@@ -33,6 +35,14 @@ async function main() {
     }
   } else {
     throw new Error("Specify either 'read' or 'send'. See --help.");
+  }
+
+  try {
+    loadEnvFile(new URL(".env", import.meta.url));
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
+      throw error;
+    }
   }
 
   const token = process.env.DISCORD_BOT_TOKEN?.trim();

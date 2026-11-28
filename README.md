@@ -12,9 +12,14 @@ Discord Bot がアクセスできるチャンネルで、投稿の取得と送�
 API の認証にはこの Bot トークンを使います。Application ID、Public Key、Client Secret は CLI の設定項目に含まれません。実際のトークンは Git の対象外になっている `.env` に保存してください。
 
 ```bash
-npm run --silent discord -- read --limit 3
-npm run --silent discord -- send 'Botからの投稿テスト'
+cd ~/discord-bot
+npm link
+
+discord read --limit 3
+discord send 'Botからの投稿テスト'
 ```
+
+`npm link` を実行すると、どのディレクトリからでも `discord` を実行できます。設定はリポジトリにある `.env` から読み込みます。`fnm` などで Node.js のバージョンを切り替える場合は、使うバージョンごとに `npm link` を実行してください。
 
 どちらのコマンドも結果を JSON で表示します。`read` は既定で直近10件を返し、`--limit` で1〜100件を指定できます。`send` は本文にメンションが含まれていても通知を発生させません。
 
