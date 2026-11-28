@@ -9,6 +9,7 @@
     "node": "24.x || 26.x"
   },
   "scripts": {
-    "discord": "node discord.ts"
+    "discord": "node discord.ts",
+    "test": "node --test \"test/*.test.ts\""
   }
 }
