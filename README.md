@@ -17,12 +17,13 @@ npm link
 
 1. `discord guilds` の結果からサーバーの `id` をコピーします。1回で最大200件を取得でき、`--after <サーバーID>` で続きを取得できます。
 2. その ID を `--guild` に渡して `discord channels` を実行します。スレッドを探すときは `discord threads` の結果にある `threads` 配列を見ます。目的の `name` に対応する `id` をコピーします。
-3. `read` と `send` では、対象のチャンネルまたはスレッドの ID を `--channel` で毎回指定します。
+3. `participants`、`read`、`send` では、対象のチャンネルまたはスレッドの ID を `--channel` で毎回指定します。
 
 ```bash
 discord guilds
 discord channels --guild 234567890123456789
 discord threads --guild 234567890123456789
+discord participants --channel 123456789012345678
 discord read --channel 123456789012345678 --limit 3
 discord send --channel 123456789012345678 'テキストのみ'
 discord send --channel 123456789012345678 --image './写真.png' '写真を共有します'
@@ -30,6 +31,10 @@ discord send --channel 123456789012345678 --image './写真.png' '写真を共�
 
 結果は JSON で表示します。`discord --help` で全体の使い方、`discord send --help` のようにコマンドを指定すると、その引数、出力、必要な権限、実行例を確認できます。
 
+`participants` は、テキスト・アナウンスチャンネルでは直近100件の投稿者を重複なしで返します。`--limit` で調べる投稿を最大500件まで増やせます。スレッドでは Discord の参加者一覧を使い、最大100人を取得します。結果の `source` で情報源を、`participants` でユーザーの ID、ユーザー名、表示名を確認できます。
+
 ## Discord 側の設定
 
 対象のテキストチャンネルで Bot に「チャンネルを見る」「メッセージ履歴を読む」「メッセージを送信」を許可します。画像を添付する場合は「ファイルを添付」（Attach Files）も許可します。通常の投稿の本文を読むには、Developer Portal の Bot 設定で **Message Content Intent** を有効にします。スレッドへの投稿には「スレッドでメッセージを送信」が必要です。
+
+スレッドの参加者一覧を取得するには、Bot にスレッドへのアクセス権を与え、Developer Portal で **Server Members Intent** を有効にします。
