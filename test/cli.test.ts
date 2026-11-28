@@ -92,6 +92,8 @@ test("all help entry points work without a token", () => {
     if (command === "send") {
       assert.match(help.stdout, /up to 10 images in the order specified/);
       assert.match(help.stdout, /--image '\.\/before\.png' --image '\.\/after\.png'/);
+      assert.match(help.stdout, /--video <path>/);
+      assert.match(help.stdout, /120 seconds with a video/);
     }
     const topic = run(["help", command]);
     assert.equal(topic.status, 0);
@@ -232,6 +234,52 @@ test("send rejects invalid inputs without posting and does not retry a timeout",
   const result = run([...args, "message"], [{ timeout: true }], auth);
   failure(result, /timed out/);
   assert.equal(result.requests[0]?.method, "POST");
+});
+
+test("send attaches a video by itself or in a single post with images and text", () => {
+  const image = { name: "preview.png", type: "image/png", bytes: [137, 80, 78, 71] };
+  const videos = [
+    { name: "動画.MP4", type: "video/mp4", bytes: [0, 0, 0, 20] },
+    { name: "clip.mov", type: "video/quicktime", bytes: [0, 0, 0, 21] },
+    { name: "clip.qt", type: "video/quicktime", bytes: [0, 0, 0, 22] },
+    { name: "clip.webm", type: "video/webm", bytes: [26, 69, 223, 163] },
+  ];
+  for (const { name, bytes } of [image, ...videos]) writeFileSync(join(temp, name), Buffer.from(bytes));
+  const args = ["send", "--channel", channel];
+  for (const [index, video] of videos.entries()) {
+    const images = index === 0 ? Array.from({ length: 9 }, () => image) : [];
+    const flags = ["--video", join("..", video.name), ...images.flatMap(({ name }) => ["--image", join("..", name)])];
+    const files = [...images, video];
+    const attachments = files.map(({ name }, id) => ({ id, filename: name }));
+    const posted = { id: channel, attachments };
+    const result = run([...args, ...flags, ...(images.length ? ["Demo"] : [])], [{ json: posted }], auth);
+    assert.deepEqual(success(result), posted);
+    assert.equal(result.requests[0]?.method, "POST");
+    assert.equal(result.requests[0]?.url, messagesUrl);
+    assert.deepEqual(result.requests[0]?.body, {
+      payload: { ...(images.length ? { content: "Demo" } : {}), allowed_mentions: { parse: [] }, attachments },
+      files: files.map((file, id) => ({ field: `files[${id}]`, ...file })),
+    });
+  }
+});
+
+test("invalid videos and excess attachments fail without posting", () => {
+  const args = ["send", "--channel", channel];
+  const image = join(temp, "video-preview.png");
+  writeFileSync(image, Buffer.from([137, 80, 78, 71]));
+  const empty = join(temp, "empty-video.mp4");
+  writeFileSync(empty, "");
+  failure(run([...args, "--video", "a.mp4", "--video", "b.mp4"]), /at most one video/);
+  failure(run([...args, "--video", "  "]), /requires a local file path/);
+  failure(run([...args, "--video", image], [], auth), /--video supports MP4/);
+  failure(run([...args, "--video", empty], [], auth), /non-empty regular file/);
+  failure(run([...args, "--image", image, "--video", "missing.mp4"], [], auth), /Cannot access --video file/);
+  const tenImages = Array.from({ length: 10 }, () => ["--image", image]).flat();
+  failure(run([...args, ...tenImages, "--video", "a.mp4"]), /at most 10 attachments/);
+  for (const command of [["guilds"], ["channels", "--guild", guild], ["threads", "--guild", guild],
+    ["read", "--channel", channel], ["participants", "--channel", channel]]) {
+    failure(run([...command, "--video", "a.mp4"]), /Use discord/);
+  }
 });
 
 test("send rejects the whole batch if any image is invalid or more than ten are supplied", () => {

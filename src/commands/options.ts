@@ -10,6 +10,7 @@ export function parseCliArgs(args: string[]) {
       after: { type: "string" },
       channel: { type: "string" },
       image: { type: "string", multiple: true },
+      video: { type: "string", multiple: true },
       limit: { type: "string" },
     },
     allowPositionals: true,
@@ -49,7 +50,7 @@ export function requireChannel({ values, usageHint }: CommandArgs): string {
 
 export function readLimit({ values, args, usageHint }: CommandArgs, defaultLimit: number, max: number): number {
   const limit = values.limit ?? String(defaultLimit);
-  if (args.length > 0 || values.image || !/^[1-9][0-9]{0,2}$/.test(limit) || Number(limit) > max) {
+  if (args.length > 0 || values.image || values.video || !/^[1-9][0-9]{0,2}$/.test(limit) || Number(limit) > max) {
     throw new Error(usageHint);
   }
   return Number(limit);

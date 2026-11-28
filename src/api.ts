@@ -10,7 +10,7 @@ export function createDiscordApi(token: string, fetcher: typeof fetch = fetch) {
 
     const headers = new Headers(request.headers);
     headers.set("Authorization", `Bot ${token}`);
-    const response = await fetcher(url, { ...request, headers, signal: AbortSignal.timeout(15_000) });
+    const response = await fetcher(url, { ...request, headers, signal: request.signal ?? AbortSignal.timeout(15_000) });
     if (!response.ok) {
       const error = await response.json().catch(() => null);
       const message = error && typeof error === "object" && "message" in error ? error.message : undefined;

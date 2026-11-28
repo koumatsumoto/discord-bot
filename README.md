@@ -30,9 +30,10 @@ discord read --channel 123456789012345678 --limit 3
 discord send --channel 123456789012345678 'テキストのみ'
 discord send --channel 123456789012345678 --image './写真.png' '写真を共有します'
 discord send --channel 123456789012345678 --image './before.png' --image './after.png' '変更前後の比較'
+discord send --channel 123456789012345678 --video './動画.mp4' '動画を共有します'
 ```
 
-`--image` を繰り返すと、指定した順に最大10枚を1件のメッセージに添付できます。画像だけの投稿もできます。対応形式は PNG、JPEG、GIF、WebP です。
+`--image` を繰り返すと、指定した順に画像を添付できます。対応形式は PNG、JPEG、GIF、WebP です。`--video` ではローカルの MP4、MOV、QT、WebM を1本添付できます。画像と動画は1件のメッセージに合計10ファイルまで添付でき、本文は省略できます。
 
 結果は JSON で表示します。`discord --help` で全体の使い方、`discord send --help` のようにコマンドを指定すると、その引数、出力、必要な権限、実行例を確認できます。
 
@@ -40,7 +41,7 @@ discord send --channel 123456789012345678 --image './before.png' --image './afte
 
 ## Discord 側の設定
 
-対象のテキストチャンネルで Bot に「チャンネルを見る」「メッセージ履歴を読む」「メッセージを送信」を許可します。画像を添付する場合は「ファイルを添付」（Attach Files）も許可します。通常の投稿の本文を読むには、Developer Portal の Bot 設定で **Message Content Intent** を有効にします。スレッドへの投稿には「スレッドでメッセージを送信」が必要です。
+対象のテキストチャンネルで Bot に「チャンネルを見る」「メッセージ履歴を読む」「メッセージを送信」を許可します。画像や動画を添付する場合は「ファイルを添付」（Attach Files）も許可します。通常の投稿の本文を読むには、Developer Portal の Bot 設定で **Message Content Intent** を有効にします。スレッドへの投稿には「スレッドでメッセージを送信」が必要です。
 
 スレッドの参加者一覧を取得するには、Bot にスレッドへのアクセス権を与え、Developer Portal で **Server Members Intent** を有効にします。
 

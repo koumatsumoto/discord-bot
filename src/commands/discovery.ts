@@ -2,7 +2,7 @@ import type { DiscordApi } from "../api.ts";
 import { isDiscordId, type Command, type CommandArgs } from "./options.ts";
 
 function validateListOptions({ values, args, usageHint }: CommandArgs) {
-  if (args.length > 0 || values.channel !== undefined || values.limit !== undefined || values.image) {
+  if (args.length > 0 || values.channel !== undefined || values.limit !== undefined || values.image || values.video) {
     throw new Error(`Unexpected argument. ${usageHint}`);
   }
 }
