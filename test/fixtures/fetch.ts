@@ -10,11 +10,16 @@ globalThis.fetch = async (input, init) => {
   const request = new Request(input, init);
   let body: unknown;
   if (init?.body instanceof FormData) {
-    const file = init.body.get("files[0]");
-    if (!(file instanceof File)) throw new Error("Missing multipart file.");
+    const form = await request.formData();
+    const files = [];
+    for (const [field, file] of form) {
+      if (field === "payload_json") continue;
+      if (!(file instanceof File)) throw new Error(`Expected a file in ${field}.`);
+      files.push({ field, name: file.name, type: file.type, bytes: Array.from(new Uint8Array(await file.arrayBuffer())) });
+    }
     body = {
-      payload: JSON.parse(String(init.body.get("payload_json"))),
-      file: { name: file.name, type: file.type, bytes: Array.from(new Uint8Array(await file.arrayBuffer())) },
+      payload: JSON.parse(String(form.get("payload_json"))),
+      files,
     };
   } else if (request.body) {
     body = await request.json();

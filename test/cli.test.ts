@@ -89,6 +89,10 @@ test("all help entry points work without a token", () => {
     assert.match(help.stdout, /USAGE/);
     assert.match(help.stdout, /OUTPUT/);
     assert.match(help.stdout, /EXAMPLES?/);
+    if (command === "send") {
+      assert.match(help.stdout, /up to 10 images in the order specified/);
+      assert.match(help.stdout, /--image '\.\/before\.png' --image '\.\/after\.png'/);
+    }
     const topic = run(["help", command]);
     assert.equal(topic.status, 0);
     assert.equal(topic.stderr, "");
@@ -184,7 +188,36 @@ test("send accepts an image with or without text", () => {
         allowed_mentions: { parse: [] },
         attachments: [{ id: 0, filename: "test image.PNG" }],
       },
-      file: { name: "test image.PNG", type: "image/png", bytes },
+      files: [{ field: "files[0]", name: "test image.PNG", type: "image/png", bytes }],
+    });
+  }
+});
+
+test("send posts multiple images once in the order supplied, up to ten files", () => {
+  const before = { name: "z-before.png", type: "image/png", bytes: [137, 80, 78, 71] };
+  const after = { name: "a-after.jpg", type: "image/jpeg", bytes: [255, 216, 255] };
+  for (const { name, bytes } of [before, after]) {
+    writeFileSync(join(temp, name), Buffer.from(bytes));
+  }
+  for (const { images, caption } of [
+    { images: [before, after], caption: "Comparison" },
+    { images: Array.from({ length: 5 }, () => [before, after]).flat(), caption: undefined },
+  ]) {
+    const flags = images.flatMap(({ name }) => ["--image", join("..", name)]);
+    const attachments = images.map(({ name }, id) => ({ id, filename: name }));
+    const posted = { id: channel, attachments };
+    const result = run(["send", "--channel", channel, ...flags, ...(caption ? [caption] : [])], [{ json: posted }], auth);
+    assert.deepEqual(success(result), posted);
+    const request = result.requests[0];
+    assert.equal(request?.url, messagesUrl);
+    assert.equal(request?.method, "POST");
+    assert.deepEqual(request?.body, {
+      payload: {
+        ...(caption ? { content: caption } : {}),
+        allowed_mentions: { parse: [] },
+        attachments,
+      },
+      files: images.map((image, id) => ({ field: `files[${id}]`, ...image })),
     });
   }
 });
@@ -196,10 +229,27 @@ test("send rejects invalid inputs without posting and does not retry a timeout",
   failure(run(args), /requires text/);
   failure(run([...args, "--image", empty], [], auth), /non-empty regular file/);
   failure(run([...args, "--image", "unsupported.svg"], [], auth), /supports PNG/);
-  failure(run([...args, "--image", empty, "--image", empty]), /Use discord send/);
   const result = run([...args, "message"], [{ timeout: true }], auth);
   failure(result, /timed out/);
   assert.equal(result.requests[0]?.method, "POST");
+});
+
+test("send rejects the whole batch if any image is invalid or more than ten are supplied", () => {
+  const first = join(temp, "valid-first.png");
+  writeFileSync(first, Buffer.from([137, 80, 78, 71]));
+  const directory = join(temp, "directory.png");
+  mkdirSync(directory);
+  const images = ["send", "--channel", channel, "--image", first];
+  for (const [path, error] of [
+    ["   ", /requires a local file path/],
+    ["unsupported-second.svg", /supports PNG.*unsupported-second\.svg/],
+    ["missing-second.png", /Cannot access.*missing-second\.png/],
+    [directory, /non-empty regular file.*directory\.png/],
+  ] as const) {
+    failure(run([...images, "--image", path], [], auth), error);
+  }
+  const tooMany = Array.from({ length: 10 }, () => ["--image", first]).flat();
+  failure(run([...images, ...tooMany]), /at most 10 images/);
 });
 
 test("participants counts scanned messages, deduplicates authors across pages and excludes webhooks", () => {

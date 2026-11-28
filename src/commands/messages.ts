@@ -11,25 +11,34 @@ const imageTypes = new Map([
   [".webp", "image/webp"],
 ]);
 
-async function messageRequest(content: string | undefined, imagePath: string | undefined): Promise<RequestInit> {
+const maxImages = 10;
+
+async function messageRequest(content: string | undefined, imagePaths: string[]): Promise<RequestInit> {
   const payload = { content, allowed_mentions: { parse: [] } };
-  if (!imagePath) {
+  if (imagePaths.length === 0) {
     return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) };
   }
 
-  const type = imageTypes.get(extname(imagePath).toLowerCase());
-  if (!type) {
-    throw new Error("--image supports PNG, JPEG, GIF, and WebP files.");
-  }
-  const file = await stat(imagePath);
-  if (!file.isFile() || file.size === 0) {
-    throw new Error("--image requires a non-empty regular file.");
-  }
-
-  const filename = basename(imagePath);
   const form = new FormData();
-  form.set("payload_json", JSON.stringify({ ...payload, attachments: [{ id: 0, filename }] }));
-  form.set("files[0]", await openAsBlob(imagePath, { type }), filename);
+  const attachments = imagePaths.map((path, id) => ({ id, filename: basename(path) }));
+  form.set("payload_json", JSON.stringify({ ...payload, attachments }));
+  for (const [id, imagePath] of imagePaths.entries()) {
+    const label = JSON.stringify(imagePath);
+    const type = imageTypes.get(extname(imagePath).toLowerCase());
+    if (!type) {
+      throw new Error(`--image supports PNG, JPEG, GIF, and WebP files. Unsupported file: ${label}.`);
+    }
+    const file = await stat(imagePath).catch((cause: unknown) => {
+      throw new Error(`Cannot access --image file ${label}.`, { cause });
+    });
+    if (!file.isFile() || file.size === 0) {
+      throw new Error(`--image requires a non-empty regular file. Invalid file: ${label}.`);
+    }
+    const blob = await openAsBlob(imagePath, { type }).catch((cause: unknown) => {
+      throw new Error(`Cannot open --image file ${label}.`, { cause });
+    });
+    form.set(`files[${id}]`, blob, basename(imagePath));
+  }
   return { method: "POST", body: form };
 }
 
@@ -61,15 +70,16 @@ EXAMPLE
   },
   {
     name: "send",
-    syntax: "send --channel <channel-id> [--image <path>] [--] [<message>]",
-    summary: "Post text, one image, or both to a channel or thread.",
+    syntax: "send --channel <channel-id> [--image <path>]... [--] [<message>]",
+    summary: "Post text, images, or both in one message to a channel or thread.",
     help: `OPTIONS AND ARGUMENTS
   --channel <channel-id>  Required. Use the channel or thread id from a list.
-  --image <path>          Attach one local PNG, JPEG, GIF, or WebP file.
+  --image <path>          Attach a local PNG, JPEG, GIF, or WebP file.
+                          Repeat for up to ${maxImages} images in the order specified.
                           Relative paths resolve from the current directory.
   <message>               Pass text as one shell argument. Use -- before text
                           that begins with a hyphen.
-  Supply text, an image, or both.
+  Supply text, at least one image, or both.
 
 OUTPUT AND SIDE EFFECTS
   Creates one Discord message. Returns the created message as a JSON object
@@ -84,25 +94,28 @@ EXAMPLES
   discord send --channel 123456789012345678 'Status update'
   discord send --channel 123456789012345678 --image './chart.png' 'Weekly report'
   discord send --channel 123456789012345678 --image './photo.jpg'
+  discord send --channel 123456789012345678 --image './before.png' --image './after.png' 'Before and after'
   discord send --channel 123456789012345678 -- '- Update'`,
     prepare(input) {
       const channelId = requireChannel(input);
       const { values, args, usageHint } = input;
       const images = values.image ?? [];
-      if (args.length > 1 || values.limit !== undefined || images.length > 1) {
+      if (args.length > 1 || values.limit !== undefined) {
         throw new Error(usageHint);
       }
-      const [imagePath] = images;
-      if (imagePath !== undefined && !imagePath.trim()) {
+      if (images.length > maxImages) {
+        throw new Error(`send accepts at most ${maxImages} images per message.`);
+      }
+      if (images.some(path => !path.trim())) {
         throw new Error("--image requires a local file path.");
       }
       const [message] = args;
       const content = message?.trim() ? message : undefined;
-      if (!content && !imagePath) {
+      if (!content && images.length === 0) {
         throw new Error("send requires text, an image, or both.");
       }
 
-      return async api => api(`channels/${channelId}/messages`, await messageRequest(content, imagePath));
+      return async api => api(`channels/${channelId}/messages`, await messageRequest(content, images));
     },
   },
 ];

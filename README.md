@@ -29,7 +29,10 @@ discord participants --channel 123456789012345678
 discord read --channel 123456789012345678 --limit 3
 discord send --channel 123456789012345678 'テキストのみ'
 discord send --channel 123456789012345678 --image './写真.png' '写真を共有します'
+discord send --channel 123456789012345678 --image './before.png' --image './after.png' '変更前後の比較'
 ```
+
+`--image` を繰り返すと、指定した順に最大10枚を1件のメッセージに添付できます。画像だけの投稿もできます。対応形式は PNG、JPEG、GIF、WebP です。
 
 結果は JSON で表示します。`discord --help` で全体の使い方、`discord send --help` のようにコマンドを指定すると、その引数、出力、必要な権限、実行例を確認できます。
 
@@ -51,4 +54,4 @@ npm run typecheck
 npm test
 ```
 
-CI は Node.js 24 と 26 の両方で型チェックとテストを行い、`npm link` 後の `discord --help` も別のディレクトリから確認します。
+CI は Node.js 24 と 26 の両方で型チェックとテストを行います。
