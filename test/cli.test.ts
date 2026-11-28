@@ -33,6 +33,7 @@ type LoggedRequest = {
   url: string;
   method: string;
   authorization: string | null;
+  userAgent: string | null;
   contentType: string | null;
   body?: unknown;
 };
@@ -126,6 +127,39 @@ test("configuration uses the entry point directory and prefers the environment",
 
 const auth = { token: "test-token" };
 
+test("an environment token works even when the fallback .env cannot be read", () => {
+  const envEntry = copyCli("unreadable-config");
+  mkdirSync(join(temp, "unreadable-config", ".env"));
+  const result = run(["guilds"], [{ json: [] }], { entry: envEntry, ...auth });
+  assert.deepEqual(success(result), []);
+  assert.equal(result.requests[0]?.authorization, "Bot test-token");
+});
+
+test("a malformed token is reported without printing its value", () => {
+  const result = run(["guilds"], [], { token: "private-test-value\nsecond-line" });
+  failure(result, /DISCORD_BOT_TOKEN/);
+  assert.doesNotMatch(result.stderr, /private-test-value|second-line/);
+});
+
+test("conflicting target IDs fail before a request and identical IDs keep their meaning", () => {
+  failure(run(["send", "--channel", channel, `--channel=${guild}`, "hello"], [], auth), /Conflicting --channel/);
+  failure(run(["channels", `--guild=${guild}`, "--guild", channel], [], auth), /Conflicting --guild/);
+  const result = run(["read", "--channel", channel, `--channel=${channel}`], [{ json: [] }], auth);
+  assert.deepEqual(success(result), []);
+  assert.equal(result.requests[0]?.url, `${messagesUrl}?limit=10`);
+});
+
+test("Discord IDs must fit in an unsigned 64-bit integer", () => {
+  const maxId = "18446744073709551615";
+  const overflow = "18446744073709551616";
+  const result = run(["guilds", "--after", maxId], [{ json: [] }], auth);
+  assert.deepEqual(success(result), []);
+  assert.equal(result.requests[0]?.url, `${base}/users/@me/guilds?after=${maxId}`);
+  failure(run(["guilds", "--after", overflow], [], auth), /--after/);
+  failure(run(["channels", "--guild", overflow], [], auth), /--guild/);
+  failure(run(["send", "--channel", overflow, "hello"], [], auth), /--channel/);
+});
+
 test("discovery forwards IDs as strings and preserves Discord response shapes", () => {
   const servers = [{ id: guild, name: "Test guild" }];
   const guilds = run(["guilds"], [{ json: servers }], auth);
@@ -167,6 +201,7 @@ test("send posts JSON once and treats text after -- as a message", () => {
     assert.deepEqual(success(result), posted);
     assert.deepEqual(result.requests[0], {
       url: messagesUrl, method: "POST", authorization: "Bot test-token", contentType: "application/json",
+      userAgent: "DiscordBot (https://github.com/koumatsumoto/discord-bot, 1.0)",
       body: { content: text, allowed_mentions: { parse: [] } },
     });
   }

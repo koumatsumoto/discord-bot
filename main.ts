@@ -3,11 +3,13 @@ import { loadEnvFile } from "node:process";
 import { runCli } from "./src/cli.ts";
 
 function readToken(): string {
-  try {
-    loadEnvFile(new URL(".env", import.meta.url));
-  } catch (error) {
-    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
-      throw error;
+  if (process.env.DISCORD_BOT_TOKEN === undefined) {
+    try {
+      loadEnvFile(new URL(".env", import.meta.url));
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
+        throw error;
+      }
     }
   }
 

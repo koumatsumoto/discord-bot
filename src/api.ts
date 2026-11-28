@@ -1,6 +1,10 @@
 const apiBase = "https://discord.com/api/v10/";
 
 export function createDiscordApi(token: string, fetcher: typeof fetch = fetch) {
+  if (!/^[\x21-\x7e]+$/.test(token)) {
+    throw new Error("DISCORD_BOT_TOKEN must contain only printable ASCII characters without spaces.");
+  }
+
   return async function requestJson<T = unknown>(
     path: string,
     { query, ...request }: RequestInit & { query?: URLSearchParams } = {},
@@ -10,6 +14,7 @@ export function createDiscordApi(token: string, fetcher: typeof fetch = fetch) {
 
     const headers = new Headers(request.headers);
     headers.set("Authorization", `Bot ${token}`);
+    headers.set("User-Agent", "DiscordBot (https://github.com/koumatsumoto/discord-bot, 1.0)");
     const response = await fetcher(url, { ...request, headers, signal: request.signal ?? AbortSignal.timeout(15_000) });
     if (!response.ok) {
       const error = await response.json().catch(() => null);

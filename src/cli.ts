@@ -10,7 +10,8 @@ const commands = new Map(
 
 const commonHelp = `CONFIGURATION AND EXIT STATUS
   Set DISCORD_BOT_TOKEN in the environment or in the .env beside the CLI.
-  The environment takes precedence. Keep Discord IDs as decimal strings.
+  The environment takes precedence. Use one target ID per command. Discord IDs
+  are positive, unsigned 64-bit integers. Keep them as decimal strings.
   Commands print JSON on stdout and exit 0 on success. Errors are printed on
   stderr and exit 1. Help prints text and works without a token.`;
 
