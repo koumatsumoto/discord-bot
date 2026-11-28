@@ -28,6 +28,7 @@ globalThis.fetch = async (input, init) => {
     url: request.url,
     method: request.method,
     authorization: request.headers.get("authorization"),
+    userAgent: request.headers.get("user-agent"),
     contentType: request.headers.get("content-type"),
     body,
   }) + "\n");
