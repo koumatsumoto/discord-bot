@@ -5,6 +5,8 @@ import { basename, extname } from "node:path";
 import { loadEnvFile } from "node:process";
 import { parseArgs } from "node:util";
 
+const apiBase = "https://discord.com/api/v10/";
+
 const imageTypes = new Map([
   [".png", "image/png"],
   [".jpg", "image/jpeg"],
@@ -58,6 +60,31 @@ OUTPUT
 
 EXAMPLE
   discord threads --guild 234567890123456789`,
+  }],
+  ["participants", {
+    syntax: "participants --channel <channel-id> [--limit <n>]",
+    summary: "List recent authors in a text channel or members of a thread.",
+    help: `OPTIONS
+  --channel <channel-id>  Required. Use the channel or thread id from a list.
+  --limit <n>             Default 100. Scan up to 500 recent messages in a
+                          text channel or request up to 100 thread members.
+
+OUTPUT
+  A JSON object with channel_id, source, and participants. Each participant
+  has id, username, display_name, and bot. Profile fields can be null when
+  Discord omits them.
+  recent_message_authors lists distinct authors of the sampled messages and
+  includes messages_scanned. It covers people or bots that posted in that sample.
+  thread_members lists members from Discord's thread membership endpoint.
+
+DISCORD PERMISSIONS
+  Text and announcement channels require View Channel and Read Message History.
+  Listing thread members requires the Server Members Intent (GUILD_MEMBERS)
+  and access to the thread.
+
+EXAMPLES
+  discord participants --channel 123456789012345678
+  discord participants --channel 123456789012345678 --limit 500`,
   }],
   ["read", {
     syntax: "read --channel <channel-id> [--limit <n>]",
@@ -128,10 +155,95 @@ FIND A CHANNEL AND USE IT
      ID with the server's id. For a thread, use discord threads --guild with
      the same server ID and look in the returned threads array.
   3. Match the name and copy its id. Pass that id explicitly as --channel.
+     discord participants --channel 123456789012345678
      discord read --channel 123456789012345678 --limit 3
      discord send --channel 123456789012345678 --image './chart.png' 'Report'
 
 ${commonHelp}`;
+
+type DiscordUser = {
+  id: string;
+  username: string;
+  global_name?: string | null;
+  bot?: boolean;
+};
+
+type ChannelMessage = {
+  id: string;
+  author: DiscordUser;
+  member?: { nick?: string | null };
+  webhook_id?: string;
+};
+
+type ThreadMember = {
+  user_id: string;
+  member?: { user?: DiscordUser; nick?: string | null };
+};
+
+async function discordJson<T = unknown>(url: URL, request: RequestInit): Promise<T> {
+  const response = await fetch(url, { ...request, signal: AbortSignal.timeout(15_000) });
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw new Error(`Discord API HTTP ${response.status}: ${error?.message ?? response.statusText}`);
+  }
+  return response.json();
+}
+
+function participant(id: string, user?: DiscordUser, nickname?: string | null) {
+  return {
+    id,
+    username: user?.username ?? null,
+    display_name: nickname ?? user?.global_name ?? user?.username ?? null,
+    bot: user ? user.bot === true : null,
+  };
+}
+
+async function listParticipants(channelId: string, limit: number, request: RequestInit) {
+  const url = new URL(`channels/${channelId}`, apiBase);
+  const channel = await discordJson<{ type: number }>(url, request);
+
+  // Discord channel types 10–12 are announcement, public, and private threads.
+  if ([10, 11, 12].includes(channel.type)) {
+    if (limit > 100) {
+      throw new Error("For threads, --limit must be between 1 and 100.");
+    }
+    url.pathname += "/thread-members";
+    url.searchParams.set("with_member", "true");
+    url.searchParams.set("limit", String(limit));
+    const members = await discordJson<ThreadMember[]>(url, request);
+    return {
+      channel_id: channelId,
+      source: "thread_members",
+      participants: members.map(({ user_id, member }) => participant(user_id, member?.user, member?.nick)),
+    };
+  }
+
+  // Discord channel types 0 and 5 are guild text and announcement channels.
+  if (channel.type !== 0 && channel.type !== 5) {
+    throw new Error("participants supports text channels, announcement channels, and threads.");
+  }
+
+  const authors = new Map<string, ReturnType<typeof participant>>();
+  let scanned = 0;
+  url.pathname += "/messages";
+  while (scanned < limit) {
+    const pageSize = Math.min(limit - scanned, 100);
+    url.searchParams.set("limit", String(pageSize));
+    const messages = await discordJson<ChannelMessage[]>(url, request);
+    scanned += messages.length;
+    for (const { webhook_id, author, member } of messages) {
+      if (!webhook_id && !authors.has(author.id)) {
+        authors.set(author.id, participant(author.id, author, member?.nick));
+      }
+    }
+    const oldest = messages.at(-1);
+    if (!oldest || messages.length < pageSize) {
+      break;
+    }
+    url.searchParams.set("before", oldest.id);
+  }
+  return { channel_id: channelId, source: "recent_message_authors", messages_scanned: scanned, participants: [...authors.values()] };
+}
 
 async function main() {
   const { values, positionals } = parseArgs({
@@ -173,8 +285,9 @@ async function main() {
   const usageHint = `Use discord ${definition.syntax}. See discord ${command} --help.`;
   const listGuilds = command === "guilds";
   const listInGuild = command === "channels" || command === "threads";
+  const participants = command === "participants";
   const snowflake = /^[1-9][0-9]{0,19}$/;
-  const limit = values.limit ?? "10";
+  const limit = values.limit ?? (participants ? "100" : "10");
   const images = values.image ?? [];
   const [imagePath] = images;
   const content = message?.trim() ? message : undefined;
@@ -196,8 +309,9 @@ async function main() {
     throw new Error("--guild is for channels and threads. --after is for guilds.");
   } else if (!snowflake.test(channelId)) {
     throw new Error(`Pass a numeric channel or thread ID with --channel. ${usageHint}`);
-  } else if (command === "read") {
-    if (message !== undefined || images.length > 0 || !/^(?:[1-9][0-9]?|100)$/.test(limit)) {
+  } else if (command === "read" || participants) {
+    const maxLimit = participants ? 500 : 100;
+    if (message !== undefined || images.length > 0 || !/^[1-9][0-9]{0,2}$/.test(limit) || Number(limit) > maxLimit) {
       throw new Error(usageHint);
     }
   } else if (command === "send") {
@@ -224,7 +338,14 @@ async function main() {
   if (!token) {
     throw new Error("Set DISCORD_BOT_TOKEN in the environment or in the .env beside the CLI.");
   }
-  const url = new URL("https://discord.com/api/v10/");
+  const headers = new Headers({ Authorization: `Bot ${token}` });
+  const request: RequestInit = { headers };
+  if (participants) {
+    console.log(JSON.stringify(await listParticipants(channelId, Number(limit), request), null, 2));
+    return;
+  }
+
+  const url = new URL(apiBase);
   if (listGuilds) {
     url.pathname += "users/@me/guilds";
     if (after !== undefined) {
@@ -237,8 +358,6 @@ async function main() {
     url.pathname += `channels/${channelId}/messages`;
   }
 
-  const headers = new Headers({ Authorization: `Bot ${token}` });
-  const request: RequestInit = { headers };
   if (command === "read") {
     url.searchParams.set("limit", limit);
   } else if (command === "send") {
@@ -265,12 +384,7 @@ async function main() {
     }
   }
 
-  const response = await fetch(url, { ...request, signal: AbortSignal.timeout(15_000) });
-  if (!response.ok) {
-    const error = await response.json().catch(() => null);
-    throw new Error(`Discord API HTTP ${response.status}: ${error?.message ?? response.statusText}`);
-  }
-  console.log(JSON.stringify(await response.json(), null, 2));
+  console.log(JSON.stringify(await discordJson(url, request), null, 2));
 }
 
 main().catch((error: unknown) => {
