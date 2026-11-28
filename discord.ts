@@ -1,18 +1,60 @@
 #!/usr/bin/env node
+import { openAsBlob } from "node:fs";
+import { stat } from "node:fs/promises";
+import { basename, extname } from "node:path";
 import { loadEnvFile } from "node:process";
 import { parseArgs } from "node:util";
 
-const usage = `Usage:
-  discord read [--limit <1-100>]
-  discord send <message>
+const imageTypes = new Map([
+  [".png", "image/png"],
+  [".jpg", "image/jpeg"],
+  [".jpeg", "image/jpeg"],
+  [".gif", "image/gif"],
+  [".webp", "image/webp"],
+]);
 
-Set DISCORD_BOT_TOKEN and DISCORD_CHANNEL_ID in .env.
-The read command defaults to the latest 10 messages.`;
+const usage = `Read and post messages as a Discord bot.
+
+USAGE
+  discord read [--channel <id>] [--limit <1-100>]
+  discord send [--channel <id>] [--image <path>] [--] [<message>]
+  discord --help
+
+INPUTS
+  --channel <id>  Channel or thread ID as a decimal string. Overrides DISCORD_CHANNEL_ID.
+  --limit <n>     For read. Fetch 1-100 recent messages (default: 10).
+  --image <path>  For send. Attach one local PNG, JPEG, GIF, or WebP file.
+                  Relative paths resolve from the working directory.
+  <message>       Quote the text as one argument. Use -- before text that
+                  starts with a hyphen. Send requires text, an image, or both.
+
+CONFIGURATION
+  DISCORD_BOT_TOKEN is required. DISCORD_CHANNEL_ID is required unless --channel
+  is supplied. Environment variables override values in the .env beside the CLI.
+
+RESULTS AND SIDE EFFECTS
+  read  Prints a JSON array of messages, newest first, with id, author, content,
+        and attachments. Requires View Channel and Read Message History.
+        Message Content Intent is needed to read ordinary messages that do not
+        mention the bot.
+  send  Creates one Discord message and prints its JSON object, including id
+        and attachments. Requires Send Messages (Send Messages in Threads for
+        threads) and Attach Files for images. Mention notifications are disabled.
+  Success: exit 0, JSON on stdout. Error: exit 1, diagnostic on stderr.
+  Send requests are not retried. After a timeout, check for the message before retrying.
+
+EXAMPLES
+  discord read --channel 123456789012345678 --limit 3
+  discord send 'Status update'
+  discord send --channel 123456789012345678 --image './chart.png' 'Weekly report'
+  discord send --image './photo.jpg'`;
 
 async function main() {
   const { values, positionals } = parseArgs({
     options: {
       help: { type: "boolean", short: "h" },
+      channel: { type: "string" },
+      image: { type: "string", multiple: true },
       limit: { type: "string" },
     },
     allowPositionals: true,
@@ -25,13 +67,22 @@ async function main() {
 
   const [command, message, ...extraArgs] = positionals;
   const limit = values.limit ?? "10";
+  const images = values.image ?? [];
+  const [imagePath] = images;
+  const content = message?.trim() ? message : undefined;
   if (command === "read") {
-    if (message !== undefined || !/^(?:[1-9][0-9]?|100)$/.test(limit)) {
-      throw new Error("Use read [--limit <1-100>].");
+    if (message !== undefined || images.length > 0 || !/^(?:[1-9][0-9]?|100)$/.test(limit)) {
+      throw new Error("Use read [--channel <id>] [--limit <1-100>].");
     }
   } else if (command === "send") {
-    if (!message?.trim() || extraArgs.length > 0 || values.limit !== undefined) {
-      throw new Error("Use send <message> with one non-empty message.");
+    if (extraArgs.length > 0 || values.limit !== undefined || images.length > 1) {
+      throw new Error("Use send [--channel <id>] [--image <path>] [<message>].");
+    }
+    if (imagePath !== undefined && !imagePath.trim()) {
+      throw new Error("--image requires a local file path.");
+    }
+    if (!content && !imagePath) {
+      throw new Error("send requires text, an image, or both.");
     }
   } else {
     throw new Error("Specify either 'read' or 'send'. See --help.");
@@ -49,23 +100,41 @@ async function main() {
   if (!token) {
     throw new Error("Set DISCORD_BOT_TOKEN in .env.");
   }
-  const channelId = process.env.DISCORD_CHANNEL_ID?.trim() ?? "";
+  const channelId = (values.channel ?? process.env.DISCORD_CHANNEL_ID)?.trim() ?? "";
   if (!/^[1-9][0-9]{0,19}$/.test(channelId)) {
-    throw new Error("Set DISCORD_CHANNEL_ID to a numeric channel ID in .env.");
+    throw new Error("Pass a numeric channel ID with --channel or set DISCORD_CHANNEL_ID in .env.");
   }
 
   const url = new URL(`https://discord.com/api/v10/channels/${channelId}/messages`);
   const headers = new Headers({ Authorization: `Bot ${token}` });
-  const request: RequestInit = { headers, signal: AbortSignal.timeout(15_000) };
+  const request: RequestInit = { headers };
   if (command === "read") {
     url.searchParams.set("limit", limit);
   } else {
-    headers.set("Content-Type", "application/json");
     request.method = "POST";
-    request.body = JSON.stringify({ content: message, allowed_mentions: { parse: [] } });
+    const payload = { content, allowed_mentions: { parse: [] } };
+    if (imagePath) {
+      const type = imageTypes.get(extname(imagePath).toLowerCase());
+      if (!type) {
+        throw new Error("--image supports PNG, JPEG, GIF, and WebP files.");
+      }
+      const file = await stat(imagePath);
+      if (!file.isFile() || file.size === 0) {
+        throw new Error("--image requires a non-empty regular file.");
+      }
+
+      const filename = basename(imagePath);
+      const form = new FormData();
+      form.set("payload_json", JSON.stringify({ ...payload, attachments: [{ id: 0, filename }] }));
+      form.set("files[0]", await openAsBlob(imagePath, { type }), filename);
+      request.body = form;
+    } else {
+      headers.set("Content-Type", "application/json");
+      request.body = JSON.stringify(payload);
+    }
   }
 
-  const response = await fetch(url, request);
+  const response = await fetch(url, { ...request, signal: AbortSignal.timeout(15_000) });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
     throw new Error(`Discord API HTTP ${response.status}: ${error?.message ?? response.statusText}`);

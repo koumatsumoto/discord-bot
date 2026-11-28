@@ -4,10 +4,10 @@ Discord Bot がアクセスできるチャンネルで、投稿の取得と送�
 
 ## 使い方
 
-初回は `.env.sample` を `.env` にコピーし、次の2つを設定します。
+初回は `.env.sample` を `.env` にコピーして設定します。
 
 - `DISCORD_BOT_TOKEN` は Developer Portal の **Bot → Token** で発行したトークンです。保存済みの値を使うか、手元にない場合は **Reset Token** で再発行します。再発行すると以前のトークンは失効します。
-- `DISCORD_CHANNEL_ID` は対象チャンネルの ID です。Discord で開発者モードをオンにすると、チャンネルを右クリックして ID をコピーできます。
+- `DISCORD_CHANNEL_ID` は既定のチャンネル ID です。`read` と `send` の `--channel <ID>` で上書きできます。毎回 `--channel` を指定する場合は省略できます。Discord で開発者モードをオンにすると、チャンネルを右クリックして ID をコピーできます。
 
 API の認証にはこの Bot トークンを使います。Application ID、Public Key、Client Secret は CLI の設定項目に含まれません。実際のトークンは Git の対象外になっている `.env` に保存してください。
 
@@ -16,13 +16,16 @@ cd ~/discord-bot
 npm link
 
 discord read --limit 3
-discord send 'Botからの投稿テスト'
+discord read --channel 123456789012345678 --limit 3
+discord send 'テキストのみ'
+discord send --channel 123456789012345678 --image './写真.png' '写真を共有します'
+discord send --image './写真.png'
 ```
 
 `npm link` を実行すると、どのディレクトリからでも `discord` を実行できます。設定はリポジトリにある `.env` から読み込みます。`fnm` などで Node.js のバージョンを切り替える場合は、使うバージョンごとに `npm link` を実行してください。
 
-どちらのコマンドも結果を JSON で表示します。`read` は既定で直近10件を返し、`--limit` で1〜100件を指定できます。`send` は本文にメンションが含まれていても通知を発生させません。
+どちらのコマンドも結果を JSON で表示します。`read` は既定で直近10件を返し、`--limit` で1〜100件を指定できます。`send` の `--image` は PNG、JPEG、GIF、WebP の画像を1枚添付します。画像の相対パスは実行したディレクトリから解決されます。本文のメンションは通知を発生させません。引数と出力の詳細は `discord --help` で確認できます。
 
 ## Discord 側の設定
 
-対象のテキストチャンネルで Bot に「チャンネルを見る」「メッセージ履歴を読む」「メッセージを送信」を許可します。通常の投稿の本文を読むには、Developer Portal の Bot 設定で **Message Content Intent** を有効にします。スレッドに投稿する場合は「スレッドでメッセージを送信」も必要です。
+対象のテキストチャンネルで Bot に「チャンネルを見る」「メッセージ履歴を読む」「メッセージを送信」を許可します。画像を添付する場合は「ファイルを添付」（Attach Files）も許可します。通常の投稿の本文を読むには、Developer Portal の Bot 設定で **Message Content Intent** を有効にします。スレッドへの投稿には「スレッドでメッセージを送信」が必要です。
